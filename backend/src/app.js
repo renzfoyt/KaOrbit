@@ -3,6 +3,9 @@ const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
 const authRoutes = require("./routes/authRoutes");
+const circleRoutes = require("./routes/circleRoutes");
+const discoverRoutes = require("./routes/discoverRoutes");
+
 
 const app = express();
 
@@ -15,8 +18,12 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", app: "Kaorbit API" });
 });
 
-// 404 handler
+
 app.use("/api/auth", authRoutes);
+app.use("/api/circles", circleRoutes);
+app.use("/api/discover", discoverRoutes);
+
+// 404 handler
 app.use((req, res) => {
   res.status(404).json({ message: "Route not found" });
 });
