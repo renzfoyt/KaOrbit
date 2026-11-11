@@ -5,7 +5,8 @@ const morgan = require("morgan");
 const authRoutes = require("./routes/authRoutes");
 const circleRoutes = require("./routes/circleRoutes");
 const discoverRoutes = require("./routes/discoverRoutes");
-
+const organizationRoutes = require("./routes/organizationRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 
 const app = express();
 
@@ -18,10 +19,11 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", app: "Kaorbit API" });
 });
 
-
 app.use("/api/auth", authRoutes);
 app.use("/api/circles", circleRoutes);
 app.use("/api/discover", discoverRoutes);
+app.use("/api/organizations", organizationRoutes);
+app.use("/api/admin", adminRoutes);
 
 // 404 handler
 app.use((req, res) => {
