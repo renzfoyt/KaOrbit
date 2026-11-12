@@ -14,6 +14,14 @@ const {
   approveRequest,
   rejectRequest,
 } = require("../controllers/membershipController");
+const {
+  listMembers,
+  leaveOrganization,
+  removeMember,
+  setOfficer,
+  removeOfficer,
+  transferPresidency,
+} = require("../controllers/memberController");
 const { protect } = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -29,6 +37,13 @@ router.put("/:id", updateOrganization);
 
 router.route("/:id/join-requests").get(listJoinRequests).post(requestToJoin);
 router.delete("/:id/join-requests/mine", cancelMyRequest);
+
+router.get("/:id/members", listMembers);
+router.delete("/:id/members/:userId", removeMember);
+router.post("/:id/leave", leaveOrganization);
+router.put("/:id/officers/:userId", setOfficer);
+router.delete("/:id/officers/:userId", removeOfficer);
+router.post("/:id/transfer-presidency", transferPresidency);
 router.patch("/:id/join-requests/:requestId/approve", approveRequest);
 router.patch("/:id/join-requests/:requestId/reject", rejectRequest);
 
