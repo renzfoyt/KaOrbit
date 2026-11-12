@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Organization = require("../models/Organization");
+const Circle = require("../models/Circle");
 
 const validId = (id) => mongoose.isValidObjectId(id);
 const STATUSES = ["pending", "approved", "rejected"];
@@ -107,11 +108,9 @@ exports.approveOrganization = async (req, res, next) => {
     ).populate("creator", CREATOR_FIELDS);
 
     if (!updated) {
-      return res
-        .status(409)
-        .json({
-          message: "This organization was just reviewed by someone else",
-        });
+      return res.status(409).json({
+        message: "This organization was just reviewed by someone else",
+      });
     }
 
     res.json({
@@ -155,16 +154,176 @@ exports.rejectOrganization = async (req, res, next) => {
     ).populate("creator", CREATOR_FIELDS);
 
     if (!updated) {
-      return res
-        .status(409)
-        .json({
-          message: "This organization was just reviewed by someone else",
-        });
+      return res.status(409).json({
+        message: "This organization was just reviewed by someone else",
+      });
     }
 
     res.json({
       message: "Organization rejected. The creator can edit and resubmit it.",
       organization: formatForAdmin(updated),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ---------- Circles ----------
+
+const formatCircleForAdmin = (circle) => ({
+  id: circle._id,
+  name: circle.name,
+  description: circle.description,
+  interests: circle.interests,
+  maxMembers: circle.maxMembers,
+  status: circle.status,
+  rejectionReason: circle.rejectionReason,
+  owner: circle.owner
+    ? {
+        id: circle.owner._id,
+        name: circle.owner.name,
+        email: circle.owner.email,
+        program: circle.owner.program,
+        yearLevel: circle.owner.yearLevel,
+      }
+    : null,
+  reviewedBy: circle.reviewedBy,
+  reviewedAt: circle.reviewedAt,
+  createdAt: circle.createdAt,
+});
+
+// Loads a circle that can still be reviewed, or sends the error response
+const loadReviewableCircle = async (req, res) => {
+  if (!validId(req.params.id)) {
+    res.status(404).json({ message: "Circle not found" });
+    return null;
+  }
+
+  const circle = await Circle.findById(req.params.id);
+  if (!circle) {
+    res.status(404).json({ message: "Circle not found" });
+    return null;
+  }
+
+  if (String(circle.owner) === String(req.user._id)) {
+    res.status(403).json({ message: "You cannot review your own submission" });
+    return null;
+  }
+
+  if (circle.status !== "pending") {
+    res
+      .status(400)
+      .json({ message: `This circle was already ${circle.status}` });
+    return null;
+  }
+
+  return circle;
+};
+
+// GET /api/admin/circles?status=pending&page=1&limit=20
+exports.listCircles = async (req, res, next) => {
+  try {
+    const status = STATUSES.includes(req.query.status)
+      ? req.query.status
+      : "pending";
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const limit = Math.min(parseInt(req.query.limit) || 20, 50);
+
+    const [circles, total] = await Promise.all([
+      Circle.find({ status })
+        .sort({ createdAt: status === "pending" ? 1 : -1 }) // oldest first in the queue
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate("owner", CREATOR_FIELDS)
+        .lean(),
+      Circle.countDocuments({ status }),
+    ]);
+
+    res.json({
+      status,
+      page,
+      total,
+      circles: circles.map(formatCircleForAdmin),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// PATCH /api/admin/circles/:id/approve
+exports.approveCircle = async (req, res, next) => {
+  try {
+    const circle = await loadReviewableCircle(req, res);
+    if (!circle) return;
+
+    const updated = await Circle.findOneAndUpdate(
+      { _id: circle._id, status: "pending" },
+      {
+        $set: {
+          status: "approved",
+          rejectionReason: "",
+          reviewedBy: req.user._id,
+          reviewedAt: new Date(),
+        },
+      },
+      { new: true },
+    ).populate("owner", CREATOR_FIELDS);
+
+    if (!updated) {
+      return res
+        .status(409)
+        .json({ message: "This circle was just reviewed by someone else" });
+    }
+
+    res.json({
+      message: "Circle approved. It is now visible on Discover.",
+      circle: formatCircleForAdmin(updated),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// PATCH /api/admin/circles/:id/reject  body: { "reason": "..." }
+exports.rejectCircle = async (req, res, next) => {
+  try {
+    const reason = String(req.body.reason || "").trim();
+    if (!reason) {
+      return res
+        .status(400)
+        .json({ message: "A rejection reason is required" });
+    }
+    if (reason.length > 500) {
+      return res
+        .status(400)
+        .json({ message: "Reason must be 500 characters or fewer" });
+    }
+
+    const circle = await loadReviewableCircle(req, res);
+    if (!circle) return;
+
+    const updated = await Circle.findOneAndUpdate(
+      { _id: circle._id, status: "pending" },
+      {
+        $set: {
+          status: "rejected",
+          rejectionReason: reason,
+          reviewedBy: req.user._id,
+          reviewedAt: new Date(),
+        },
+      },
+      { new: true },
+    ).populate("owner", CREATOR_FIELDS);
+
+    if (!updated) {
+      return res
+        .status(409)
+        .json({ message: "This circle was just reviewed by someone else" });
+    }
+
+    res.json({
+      message: "Circle rejected. The owner can edit and resubmit it.",
+      circle: formatCircleForAdmin(updated),
     });
   } catch (err) {
     next(err);

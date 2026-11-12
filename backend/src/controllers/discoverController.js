@@ -13,6 +13,7 @@ exports.discoverCircles = async (req, res, next) => {
     const myInterests = normalize(req.user.interests);
 
     const filter = {
+      status: "approved",
       members: { $ne: req.user._id },
       $expr: { $lt: [{ $size: "$members" }, "$maxMembers"] },
     };
@@ -27,7 +28,7 @@ exports.discoverCircles = async (req, res, next) => {
     const results = circles
       .map((c) => {
         const shared = normalize(c.interests).filter((i) =>
-          myInterests.includes(i)
+          myInterests.includes(i),
         );
         return {
           id: c._id,
@@ -64,7 +65,7 @@ exports.discoverPeople = async (req, res, next) => {
     const results = candidates
       .map((u) => {
         const shared = normalize(u.interests).filter((i) =>
-          myInterests.includes(i)
+          myInterests.includes(i),
         );
         const sameProgram =
           !!myProgram && (u.program || "").toLowerCase().trim() === myProgram;

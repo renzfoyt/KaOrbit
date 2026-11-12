@@ -21,6 +21,7 @@ exports.protect = async (req, res, next) => {
     req.user = user;
     next();
   } catch (err) {
+    console.log("AUTH ERROR:", err.name, "-", err.message);
     return res
       .status(401)
       .json({ message: "Not authorized, token invalid or expired" });
