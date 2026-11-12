@@ -3,6 +3,8 @@ const Organization = require("../models/Organization");
 
 const MAX_PENDING = 2;
 const validId = (id) => mongoose.isValidObjectId(id);
+const idOf = (v) => String(v && v._id ? v._id : v);
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const statusMessage = (org) => {
   if (org.status === "pending") {
@@ -15,18 +17,29 @@ const statusMessage = (org) => {
   return "Approved";
 };
 
-const formatOrg = (org) => ({
-  id: org._id,
-  name: org.name,
-  description: org.description,
-  category: org.category,
-  status: org.status,
-  statusMessage: statusMessage(org),
-  rejectionReason: org.status === "rejected" ? org.rejectionReason : "",
-  creator: org.creator,
-  memberCount: org.members.length,
-  createdAt: org.createdAt,
-});
+const formatOrg = (org, userId) => {
+  const base = {
+    id: org._id,
+    name: org.name,
+    description: org.description,
+    category: org.category,
+    status: org.status,
+    statusMessage: statusMessage(org),
+    rejectionReason: org.status === "rejected" ? org.rejectionReason : "",
+    creator: org.creator,
+    memberCount: org.members.length,
+    createdAt: org.createdAt,
+  };
+
+  if (userId) {
+    base.isMember = org.members.some((m) => idOf(m) === String(userId));
+    base.isOfficer = (org.officers || []).some(
+      (o) => o.user && idOf(o.user) === String(userId),
+    );
+  }
+
+  return base;
+};
 
 // Case-insensitive name check
 const nameTaken = (name, excludeId) => {
@@ -97,10 +110,49 @@ exports.createOrganization = async (req, res, next) => {
     res.status(201).json({
       message:
         "Submitted for approval by Student Affairs. You will be able to manage this organization once it is approved.",
-      organization: formatOrg(org),
+      organization: formatOrg(org, req.user._id),
     });
   } catch (err) {
     handleError(err, res, next);
+  }
+};
+
+// GET /api/organizations?search=photo&category=arts&page=1&limit=20
+// Approved organizations only
+exports.listOrganizations = async (req, res, next) => {
+  try {
+    const { search, category } = req.query;
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const limit = Math.min(parseInt(req.query.limit) || 20, 50);
+
+    const filter = { status: "approved" };
+    if (category) {
+      filter.category = {
+        $regex: `^${escapeRegex(category)}$`,
+        $options: "i",
+      };
+    }
+    if (search) {
+      filter.name = { $regex: escapeRegex(search), $options: "i" };
+    }
+
+    const [orgs, total] = await Promise.all([
+      Organization.find(filter)
+        .sort({ name: 1 })
+        .collation({ locale: "en", strength: 2 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Organization.countDocuments(filter),
+    ]);
+
+    res.json({
+      page,
+      total,
+      organizations: orgs.map((o) => formatOrg(o, req.user._id)),
+    });
+  } catch (err) {
+    next(err);
   }
 };
 
@@ -110,7 +162,9 @@ exports.myOrganizations = async (req, res, next) => {
     const orgs = await Organization.find({ creator: req.user._id })
       .sort({ createdAt: -1 })
       .lean();
-    res.json({ organizations: orgs.map(formatOrg) });
+    res.json({
+      organizations: orgs.map((o) => formatOrg(o, req.user._id)),
+    });
   } catch (err) {
     next(err);
   }
@@ -123,7 +177,9 @@ exports.getOrganization = async (req, res, next) => {
       return res.status(404).json({ message: "Organization not found" });
     }
 
-    const org = await Organization.findById(req.params.id).lean();
+    const org = await Organization.findById(req.params.id)
+      .populate("officers.user", "name program")
+      .lean();
     if (!org) {
       return res.status(404).json({ message: "Organization not found" });
     }
@@ -133,7 +189,19 @@ exports.getOrganization = async (req, res, next) => {
       return res.status(404).json({ message: "Organization not found" });
     }
 
-    res.json({ organization: formatOrg(org) });
+    res.json({
+      organization: {
+        ...formatOrg(org, req.user._id),
+        officers: (org.officers || [])
+          .filter((o) => o.user)
+          .map((o) => ({
+            id: o.user._id,
+            name: o.user.name,
+            program: o.user.program,
+            title: o.title,
+          })),
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -200,7 +268,7 @@ exports.updateOrganization = async (req, res, next) => {
       message: wasRejected
         ? "Resubmitted for approval by Student Affairs."
         : "Updated. Still pending approval.",
-      organization: formatOrg(org),
+      organization: formatOrg(org, req.user._id),
     });
   } catch (err) {
     handleError(err, res, next);

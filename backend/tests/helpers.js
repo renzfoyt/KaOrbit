@@ -1,0 +1,134 @@
+require("dotenv").config();
+const dns = require("dns");
+
+if (process.env.USE_PUBLIC_DNS === "true") {
+  dns.setServers(["8.8.8.8", "1.1.1.1"]);
+}
+
+const mongoose = require("mongoose");
+const User = require("../src/models/User");
+const Organization = require("../src/models/Organization");
+const Circle = require("../src/models/Circle");
+const MembershipRequest = require("../src/models/MembershipRequest");
+
+const BASE = `http://localhost:${process.env.PORT || 5000}`;
+const DOMAIN = process.env.ALLOWED_EMAIL_DOMAIN;
+const RUN = Date.now();
+const PASSWORD = "Smoke12345";
+const SMOKE_EMAIL = /^smoke\./;
+
+let passed = 0;
+let failed = 0;
+
+const check = (name, ok, detail) => {
+  if (ok) {
+    passed++;
+    console.log(`  PASS  ${name}`);
+  } else {
+    failed++;
+    const extra = detail !== undefined ? `  -> ${JSON.stringify(detail)}` : "";
+    console.log(`  FAIL  ${name}${extra}`);
+  }
+};
+
+const section = (title) => console.log(`\n${title}`);
+
+const api = async (method, path, token, body) => {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    // some responses have no body
+  }
+  return { status: res.status, data };
+};
+
+// Registers a throwaway @DOMAIN student. admin: true promotes it in the database.
+const makeUser = async (label, { admin = false } = {}) => {
+  const email = `smoke.${RUN}.${label}@${DOMAIN}`;
+  const reg = await api("POST", "/api/auth/register", null, {
+    name: `Smoke ${label}`,
+    email,
+    password: PASSWORD,
+    program: "BSCS",
+    yearLevel: 2,
+    interests: ["coding"],
+  });
+  if (reg.status !== 201) {
+    throw new Error(`Could not register ${label}: ${JSON.stringify(reg.data)}`);
+  }
+
+  if (!admin) {
+    return { id: reg.data.user.id, email, token: reg.data.token };
+  }
+
+  await User.updateOne({ _id: reg.data.user.id }, { $set: { role: "admin" } });
+  const login = await api("POST", "/api/auth/login", null, {
+    email,
+    password: PASSWORD,
+  });
+  return { id: reg.data.user.id, email, token: login.data.token };
+};
+
+// Removes every account whose email starts with "smoke." and what it created
+const cleanupSmoke = async () => {
+  const users = await User.find({ email: SMOKE_EMAIL }).select("_id");
+  const ids = users.map((u) => u._id);
+  if (!ids.length) return;
+
+  const orgs = await Organization.find({ creator: { $in: ids } }).select("_id");
+  await MembershipRequest.deleteMany({
+    $or: [
+      { user: { $in: ids } },
+      { organization: { $in: orgs.map((o) => o._id) } },
+    ],
+  });
+  await Organization.deleteMany({ creator: { $in: ids } });
+  await Circle.deleteMany({ owner: { $in: ids } });
+  await Circle.updateMany(
+    { members: { $in: ids } },
+    { $pull: { members: { $in: ids } } },
+  );
+  await Organization.updateMany(
+    { $or: [{ members: { $in: ids } }, { "officers.user": { $in: ids } }] },
+    { $pull: { members: { $in: ids }, officers: { user: { $in: ids } } } },
+  );
+  await User.deleteMany({ _id: { $in: ids } });
+};
+
+const run = async (title, fn) => {
+  console.log(`\n=== ${title} ===`);
+  try {
+    await mongoose.connect(process.env.MONGO_URI);
+    const ping = await fetch(`${BASE}/api/auth/me`).catch(() => null);
+    if (!ping) {
+      throw new Error(
+        `Server not reachable at ${BASE}. Start it with "npm run dev" in another terminal.`,
+      );
+    }
+    await cleanupSmoke();
+    await fn();
+  } catch (err) {
+    failed++;
+    console.log(`\n  ERROR  ${err.message}`);
+  } finally {
+    try {
+      await cleanupSmoke();
+    } catch {
+      // ignore cleanup problems
+    }
+    await mongoose.disconnect();
+    console.log(`\nResult: ${passed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+  }
+};
+
+module.exports = { RUN, api, check, section, makeUser, run };
