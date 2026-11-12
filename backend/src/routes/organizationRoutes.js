@@ -22,6 +22,13 @@ const {
   removeOfficer,
   transferPresidency,
 } = require("../controllers/memberController");
+const {
+  createAnnouncement,
+  listAnnouncements,
+  updateAnnouncement,
+  deleteAnnouncement,
+  myFeed,
+} = require("../controllers/announcementController");
 const { protect } = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -44,6 +51,16 @@ router.post("/:id/leave", leaveOrganization);
 router.put("/:id/officers/:userId", setOfficer);
 router.delete("/:id/officers/:userId", removeOfficer);
 router.post("/:id/transfer-presidency", transferPresidency);
+
+router.get("/announcements/feed", myFeed);
+router
+  .route("/:id/announcements")
+  .get(listAnnouncements)
+  .post(createAnnouncement);
+router
+  .route("/:id/announcements/:announcementId")
+  .put(updateAnnouncement)
+  .delete(deleteAnnouncement);
 router.patch("/:id/join-requests/:requestId/approve", approveRequest);
 router.patch("/:id/join-requests/:requestId/reject", rejectRequest);
 

@@ -10,6 +10,7 @@ const User = require("../src/models/User");
 const Organization = require("../src/models/Organization");
 const Circle = require("../src/models/Circle");
 const MembershipRequest = require("../src/models/MembershipRequest");
+const Announcement = require("../src/models/Announcement");
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
 const DOMAIN = process.env.ALLOWED_EMAIL_DOMAIN;
@@ -88,6 +89,12 @@ const cleanupSmoke = async () => {
   await MembershipRequest.deleteMany({
     $or: [
       { user: { $in: ids } },
+      { organization: { $in: orgs.map((o) => o._id) } },
+    ],
+  });
+  await Announcement.deleteMany({
+    $or: [
+      { author: { $in: ids } },
       { organization: { $in: orgs.map((o) => o._id) } },
     ],
   });
