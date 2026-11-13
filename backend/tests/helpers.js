@@ -43,7 +43,10 @@ const api = async (method, path, token, body) => {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body:
+      body !== undefined && method !== "GET" && method !== "HEAD"
+        ? JSON.stringify(body)
+        : undefined,
   });
   let data = {};
   try {
@@ -55,7 +58,7 @@ const api = async (method, path, token, body) => {
 };
 
 // Registers a throwaway @DOMAIN student. admin: true promotes it in the database.
-const makeUser = async (label, { admin = false } = {}) => {
+const makeUser = async (label, { admin = false, verified = true } = {}) => {
   const email = `smoke.${RUN}.${label}@${DOMAIN}`;
   const reg = await api("POST", "/api/auth/register", null, {
     name: `Smoke ${label}`,
@@ -67,6 +70,13 @@ const makeUser = async (label, { admin = false } = {}) => {
   });
   if (reg.status !== 201) {
     throw new Error(`Could not register ${label}: ${JSON.stringify(reg.data)}`);
+  }
+
+  if (verified) {
+    await User.updateOne(
+      { _id: reg.data.user.id },
+      { $set: { emailVerified: true, emailVerifiedAt: new Date() } },
+    );
   }
 
   if (!admin) {
@@ -127,6 +137,11 @@ const cleanupSmoke = async () => {
 const run = async (title, fn) => {
   console.log(`\n=== ${title} ===`);
   try {
+    if (process.env.MAIL_MODE !== "log") {
+      throw new Error(
+        "Set MAIL_MODE=log in .env and restart the server before running tests, so test accounts are never emailed",
+      );
+    }
     await mongoose.connect(process.env.MONGO_URI);
     const ping = await fetch(`${BASE}/api/auth/me`).catch(() => null);
     if (!ping) {

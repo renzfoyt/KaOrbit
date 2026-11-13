@@ -2,6 +2,8 @@ const User = require("../models/User");
 const generateToken = require("../utils/generateToken");
 const { checkPassword } = require("../utils/passwordPolicy");
 const { parseInterests } = require("../utils/interests");
+const { sendMail } = require("../utils/mailer");
+const { issueCode, checkCode, MAX_ATTEMPTS } = require("../utils/codes");
 
 const formatUser = (user) => ({
   id: user._id,
@@ -12,7 +14,49 @@ const formatUser = (user) => ({
   interests: user.interests,
   bio: user.bio,
   role: user.role,
+  emailVerified: user.emailVerified === true,
 });
+
+const sendVerificationEmail = (user, code) =>
+  sendMail({
+    to: user.email,
+    subject: "Your KaOrbit verification code",
+    text:
+      `Hi ${String(user.name).split(" ")[0]},\n\n` +
+      `Your KaOrbit verification code is ${code}.\n` +
+      `It expires in 15 minutes.\n\n` +
+      `If you did not create a KaOrbit account, you can ignore this email.`,
+  });
+
+const sendResetEmail = (user, code) =>
+  sendMail({
+    to: user.email,
+    subject: "Your KaOrbit password reset code",
+    text:
+      `Your KaOrbit password reset code is ${code}.\n` +
+      `It expires in 15 minutes.\n\n` +
+      `If you did not ask to reset your password, you can ignore this email. ` +
+      `Your password has not been changed.`,
+  });
+
+const SIX_DIGITS = /^\d{6}$/;
+
+const verifyFailMessage = (result) => {
+  if (result.reason === "expired") {
+    return "This code has expired. Request a new one.";
+  }
+  if (result.reason === "locked") {
+    return "Too many wrong attempts. Request a new code.";
+  }
+  if (result.reason === "none") {
+    return "No code was requested. Request a new one.";
+  }
+  return result.attemptsLeft > 0
+    ? `That code is not correct. ${result.attemptsLeft} attempt(s) left.`
+    : "That code is not correct. Request a new code.";
+};
+
+const RESET_FAILED = "That code is invalid or has expired. Request a new one.";
 
 // POST /api/auth/register
 exports.register = async (req, res, next) => {
@@ -53,7 +97,7 @@ exports.register = async (req, res, next) => {
       return res.status(409).json({ message: "Email is already registered" });
     }
 
-    const user = await User.create({
+    const user = new User({
       name,
       email: cleanEmail,
       password,
@@ -61,10 +105,16 @@ exports.register = async (req, res, next) => {
       yearLevel,
       interests: cleanInterests,
     });
+    const issued = issueCode(user, "emailCode", "email");
+    await user.save();
 
-    res
-      .status(201)
-      .json({ token: generateToken(user._id), user: formatUser(user) });
+    const mail = await sendVerificationEmail(user, issued.code);
+
+    res.status(201).json({
+      token: generateToken(user._id),
+      user: formatUser(user),
+      verificationEmailSent: mail.ok,
+    });
   } catch (err) {
     if (err.name === "ValidationError") {
       const message = Object.values(err.errors)
@@ -101,9 +151,171 @@ exports.login = async (req, res, next) => {
   }
 };
 
-// GET /api/auth/me
+// GET /api/auth/me (also works for accounts that are not verified yet)
 exports.getMe = async (req, res) => {
   res.json({ user: formatUser(req.user) });
+};
+
+// POST /api/auth/verify-email  body: { "code": "123456" }
+exports.verifyEmail = async (req, res, next) => {
+  try {
+    const code = String((req.body || {}).code ?? "").trim();
+    if (!SIX_DIGITS.test(code)) {
+      return res.status(400).json({ message: "Enter the 6-digit code" });
+    }
+
+    const user = await User.findById(req.user._id).select("+emailCode");
+
+    if (user.emailVerified) {
+      return res.json({
+        message: "Your email is already verified",
+        user: formatUser(user),
+      });
+    }
+
+    const result = checkCode(user, "emailCode", "email", code);
+    if (!result.ok) {
+      if (result.reason === "wrong") await user.save(); // keeps the attempt count
+      return res.status(400).json({ message: verifyFailMessage(result) });
+    }
+
+    user.emailVerified = true;
+    user.emailVerifiedAt = new Date();
+    user.emailCode = undefined;
+    await user.save();
+
+    res.json({ message: "Email verified", user: formatUser(user) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/resend-verification
+exports.resendVerification = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id).select("+emailCode");
+
+    if (user.emailVerified) {
+      return res
+        .status(400)
+        .json({ message: "Your email is already verified" });
+    }
+
+    const issued = issueCode(user, "emailCode", "email");
+    if (!issued.ok) {
+      return res.status(429).json({
+        message:
+          issued.reason === "cooldown"
+            ? `Please wait ${issued.retryAfterSeconds} seconds before requesting another code`
+            : "Too many codes requested. Please try again later.",
+        retryAfterSeconds: issued.retryAfterSeconds,
+      });
+    }
+    await user.save();
+
+    const mail = await sendVerificationEmail(user, issued.code);
+    if (!mail.ok) {
+      return res.status(503).json({
+        message:
+          "We could not send the email right now. Try again in a minute.",
+      });
+    }
+
+    res.json({ message: "A new code was sent to your email", sent: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/forgot-password  body: { "email": "..." }
+// Answers the same way whether or not the email has an account.
+exports.forgotPassword = async (req, res, next) => {
+  try {
+    const email = (req.body || {}).email;
+    if (typeof email !== "string" || !email.trim()) {
+      return res.status(400).json({ message: "Email is required" });
+    }
+
+    const user = await User.findOne({
+      email: email.toLowerCase().trim(),
+    }).select("+resetCode");
+
+    if (user) {
+      const issued = issueCode(user, "resetCode", "reset");
+      if (issued.ok) {
+        await user.save();
+        await sendResetEmail(user, issued.code);
+      }
+    }
+
+    res.json({
+      message:
+        "If that email has an account, we sent a reset code. It expires in 15 minutes.",
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/reset-password  body: { "email", "code", "newPassword" }
+exports.resetPassword = async (req, res, next) => {
+  try {
+    const { email, code, newPassword } = req.body || {};
+
+    if (
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof newPassword !== "string" ||
+      !newPassword
+    ) {
+      return res
+        .status(400)
+        .json({ message: "Email, code, and new password are required" });
+    }
+    if (!SIX_DIGITS.test(String(code ?? "").trim())) {
+      return res.status(400).json({ message: "Enter the 6-digit code" });
+    }
+
+    // Checked first so a weak password does not use up a code attempt
+    const problem = checkPassword(newPassword);
+    if (problem) return res.status(400).json({ message: problem });
+
+    const user = await User.findOne({
+      email: email.toLowerCase().trim(),
+    }).select("+password +resetCode");
+
+    // Every failure gets the same answer, so nobody can probe which emails exist
+    if (!user) return res.status(400).json({ message: RESET_FAILED });
+
+    const result = checkCode(user, "resetCode", "reset", String(code).trim());
+    if (!result.ok) {
+      if (result.reason === "wrong") await user.save(); // keeps the attempt count
+      return res.status(400).json({ message: RESET_FAILED });
+    }
+
+    if (await user.matchPassword(newPassword)) {
+      return res.status(400).json({
+        message: "Choose a password different from your current one",
+      });
+    }
+
+    user.password = newPassword; // hashed by the model before saving
+    user.passwordChangedAt = new Date(); // logs out every device
+    user.resetCode = undefined;
+    if (!user.emailVerified) {
+      // They just proved they can read this inbox
+      user.emailVerified = true;
+      user.emailVerifiedAt = new Date();
+      user.emailCode = undefined;
+    }
+    await user.save();
+
+    res.json({
+      message: "Password reset. Please log in with your new password.",
+    });
+  } catch (err) {
+    next(err);
+  }
 };
 
 // PUT /api/auth/me  body: any of { name, program, yearLevel, interests, bio }
