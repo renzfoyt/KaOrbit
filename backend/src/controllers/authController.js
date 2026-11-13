@@ -4,6 +4,7 @@ const { checkPassword } = require("../utils/passwordPolicy");
 const { parseInterests } = require("../utils/interests");
 const { sendMail } = require("../utils/mailer");
 const { issueCode, checkCode, MAX_ATTEMPTS } = require("../utils/codes");
+const { currentVersion } = require("../utils/privacyNotice");
 
 const formatUser = (user) => ({
   id: user._id,
@@ -15,6 +16,11 @@ const formatUser = (user) => ({
   bio: user.bio,
   role: user.role,
   emailVerified: user.emailVerified === true,
+  consent:
+    user.consent && user.consent.version
+      ? { version: user.consent.version, acceptedAt: user.consent.acceptedAt }
+      : null,
+  consentCurrent: !!(user.consent && user.consent.version === currentVersion()),
 });
 
 const sendVerificationEmail = (user, code) =>
@@ -62,8 +68,16 @@ const RESET_FAILED = "That code is invalid or has expired. Request a new one.";
 exports.register = async (req, res, next) => {
   try {
     // Only these fields are accepted. "role" is never read from the request.
-    const { name, email, password, program, yearLevel, interests } =
-      req.body || {};
+    const {
+      name,
+      email,
+      password,
+      program,
+      yearLevel,
+      interests,
+      acceptPrivacyNotice,
+      privacyNoticeVersion,
+    } = req.body || {};
 
     if (!name || !email || !password) {
       return res
@@ -85,6 +99,18 @@ exports.register = async (req, res, next) => {
       return res.status(400).json({ message: passwordProblem });
     }
 
+    if (acceptPrivacyNotice !== true) {
+      return res
+        .status(400)
+        .json({ message: "You must accept the privacy notice to register" });
+    }
+    if (privacyNoticeVersion !== currentVersion()) {
+      return res.status(400).json({
+        message:
+          "The privacy notice has changed. Please review the current version and accept it again.",
+      });
+    }
+
     let cleanInterests;
     if (interests !== undefined) {
       const parsed = parseInterests(interests);
@@ -104,6 +130,7 @@ exports.register = async (req, res, next) => {
       program,
       yearLevel,
       interests: cleanInterests,
+      consent: { version: privacyNoticeVersion, acceptedAt: new Date() },
     });
     const issued = issueCode(user, "emailCode", "email");
     await user.save();

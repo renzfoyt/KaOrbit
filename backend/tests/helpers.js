@@ -13,12 +13,15 @@ const MembershipRequest = require("../src/models/MembershipRequest");
 const Announcement = require("../src/models/Announcement");
 const Event = require("../src/models/Event");
 const Attendance = require("../src/models/Attendance");
+const { currentVersion } = require("../src/utils/privacyNotice");
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
 const DOMAIN = process.env.ALLOWED_EMAIL_DOMAIN;
 const RUN = Date.now();
 const PASSWORD = "Smoke12345";
 const SMOKE_EMAIL = /^smoke\./;
+// Test organizations are named "Smoke <something> <13-digit run id>"
+const STRAY_ORG = /^Smoke .* \d{13}$/;
 
 let passed = 0;
 let failed = 0;
@@ -57,7 +60,14 @@ const api = async (method, path, token, body) => {
   return { status: res.status, data };
 };
 
+// The fields every registration must send to accept the privacy notice
+const consentFields = () => ({
+  acceptPrivacyNotice: true,
+  privacyNoticeVersion: currentVersion(),
+});
+
 // Registers a throwaway @DOMAIN student. admin: true promotes it in the database.
+// verified: false leaves the email unverified.
 const makeUser = async (label, { admin = false, verified = true } = {}) => {
   const email = `smoke.${RUN}.${label}@${DOMAIN}`;
   const reg = await api("POST", "/api/auth/register", null, {
@@ -67,6 +77,7 @@ const makeUser = async (label, { admin = false, verified = true } = {}) => {
     program: "BSCS",
     yearLevel: 2,
     interests: ["coding"],
+    ...consentFields(),
   });
   if (reg.status !== 201) {
     throw new Error(`Could not register ${label}: ${JSON.stringify(reg.data)}`);
@@ -91,37 +102,32 @@ const makeUser = async (label, { admin = false, verified = true } = {}) => {
   return { id: reg.data.user.id, email, token: login.data.token };
 };
 
-// Removes every account whose email starts with "smoke." and what it created
+// Removes every account whose email starts with "smoke." and what it created,
+// plus test organizations whose creator account no longer exists
 const cleanupSmoke = async () => {
   const users = await User.find({ email: SMOKE_EMAIL }).select("_id");
   const ids = users.map((u) => u._id);
-  if (!ids.length) return;
+  const orgs = await Organization.find({
+    $or: [{ creator: { $in: ids } }, { name: STRAY_ORG }],
+  }).select("_id");
+  const orgIds = orgs.map((o) => o._id);
+  if (!ids.length && !orgIds.length) return;
 
-  const orgs = await Organization.find({ creator: { $in: ids } }).select("_id");
   await MembershipRequest.deleteMany({
-    $or: [
-      { user: { $in: ids } },
-      { organization: { $in: orgs.map((o) => o._id) } },
-    ],
+    $or: [{ user: { $in: ids } }, { organization: { $in: orgIds } }],
   });
   await Announcement.deleteMany({
-    $or: [
-      { author: { $in: ids } },
-      { organization: { $in: orgs.map((o) => o._id) } },
-    ],
+    $or: [{ author: { $in: ids } }, { organization: { $in: orgIds } }],
   });
   await Attendance.deleteMany({
-    $or: [
-      { user: { $in: ids } },
-      { organization: { $in: orgs.map((o) => o._id) } },
-    ],
+    $or: [{ user: { $in: ids } }, { organization: { $in: orgIds } }],
   });
-  await Event.deleteMany({ organization: { $in: orgs.map((o) => o._id) } });
+  await Event.deleteMany({ organization: { $in: orgIds } });
   await Event.updateMany(
     { going: { $in: ids } },
     { $pull: { going: { $in: ids } } },
   );
-  await Organization.deleteMany({ creator: { $in: ids } });
+  await Organization.deleteMany({ _id: { $in: orgIds } });
   await Circle.deleteMany({ owner: { $in: ids } });
   await Circle.updateMany(
     { members: { $in: ids } },
@@ -166,4 +172,4 @@ const run = async (title, fn) => {
   }
 };
 
-module.exports = { RUN, api, check, section, makeUser, run };
+module.exports = { RUN, api, check, section, makeUser, consentFields, run };

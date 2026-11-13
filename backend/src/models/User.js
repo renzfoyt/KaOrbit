@@ -50,6 +50,10 @@ const userSchema = new mongoose.Schema(
     emailVerifiedAt: { type: Date },
     emailCode: { type: codeSchema, select: false }, // email verification code
     resetCode: { type: codeSchema, select: false }, // password reset code
+    consent: {
+      version: { type: String }, // privacy notice version the student accepted
+      acceptedAt: { type: Date },
+    },
     role: {
       type: String,
       enum: ["student", "officer", "admin"],

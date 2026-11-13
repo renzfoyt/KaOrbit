@@ -1,4 +1,12 @@
-const { RUN, api, check, section, makeUser, run } = require("./helpers");
+const {
+  RUN,
+  api,
+  check,
+  section,
+  makeUser,
+  consentFields,
+  run,
+} = require("./helpers");
 const User = require("../src/models/User");
 const { hashCode, issueCode, checkCode } = require("../src/utils/codes");
 const { mailMode } = require("../src/utils/mailer");
@@ -127,6 +135,7 @@ run("Accounts: email verification and password reset", async () => {
     name: "Smoke Reg",
     email: `smoke.${RUN}.reg@${DOMAIN}`,
     password: "Smoke12345",
+    ...consentFields(),
   });
   check(
     "registering reports the email as sent and the account as unverified",

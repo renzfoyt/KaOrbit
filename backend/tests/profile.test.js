@@ -1,4 +1,12 @@
-const { RUN, api, check, section, makeUser, run } = require("./helpers");
+const {
+  RUN,
+  api,
+  check,
+  section,
+  makeUser,
+  consentFields,
+  run,
+} = require("./helpers");
 
 const DOMAIN = process.env.ALLOWED_EMAIL_DOMAIN;
 const PASSWORD = "Smoke12345"; // what makeUser registers with
@@ -10,6 +18,7 @@ const register = (overrides = {}) =>
     name: "Smoke Reg",
     email: `smoke.${RUN}.reg${regCount++}@${DOMAIN}`,
     password: PASSWORD,
+    ...consentFields(),
     ...overrides,
   });
 
