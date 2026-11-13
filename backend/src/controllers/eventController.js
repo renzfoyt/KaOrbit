@@ -391,7 +391,7 @@ exports.rsvp = async (req, res, next) => {
         ],
       },
       { $addToSet: { going: req.user._id } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (updated) {
@@ -429,7 +429,7 @@ exports.cancelRsvp = async (req, res, next) => {
     const updated = await Event.findOneAndUpdate(
       { _id: event._id, going: req.user._id },
       { $pull: { going: req.user._id } },
-      { new: true },
+      { returnDocument: "after" },
     );
     if (!updated) {
       return res.status(400).json({ message: "You have not RSVPed" });

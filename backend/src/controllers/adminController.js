@@ -104,7 +104,7 @@ exports.approveOrganization = async (req, res, next) => {
         },
         $addToSet: { members: org.creator },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).populate("creator", CREATOR_FIELDS);
 
     if (!updated) {
@@ -150,7 +150,7 @@ exports.rejectOrganization = async (req, res, next) => {
           reviewedAt: new Date(),
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).populate("creator", CREATOR_FIELDS);
 
     if (!updated) {
@@ -266,7 +266,7 @@ exports.approveCircle = async (req, res, next) => {
           reviewedAt: new Date(),
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).populate("owner", CREATOR_FIELDS);
 
     if (!updated) {
@@ -312,7 +312,7 @@ exports.rejectCircle = async (req, res, next) => {
           reviewedAt: new Date(),
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).populate("owner", CREATOR_FIELDS);
 
     if (!updated) {

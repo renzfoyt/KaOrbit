@@ -172,7 +172,7 @@ exports.joinCircle = async (req, res, next) => {
         $expr: { $lt: [{ $size: "$members" }, "$maxMembers"] },
       },
       { $addToSet: { members: req.user._id } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (updated) {

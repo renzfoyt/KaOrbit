@@ -238,7 +238,7 @@ const decide = (newStatus) => async (req, res, next) => {
           decidedAt: new Date(),
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).populate("user", USER_FIELDS);
 
     if (!updated) {

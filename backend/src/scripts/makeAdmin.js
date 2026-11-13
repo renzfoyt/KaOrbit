@@ -21,7 +21,7 @@ const email = (process.argv[2] || "").toLowerCase().trim();
     const user = await User.findOneAndUpdate(
       { email },
       { role: "admin" },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!user) {
