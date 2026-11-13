@@ -48,6 +48,7 @@ const {
   manualCheckIn,
   removeAttendance,
 } = require("../controllers/attendanceController");
+const { organizationReport } = require("../controllers/reportController");
 const { protect } = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -91,6 +92,7 @@ router
   .delete(deleteEvent);
 router.route("/:id/events/:eventId/rsvp").post(rsvp).delete(cancelRsvp);
 router.get("/:id/events/:eventId/attendees", listAttendees);
+router.get("/:id/report", organizationReport);
 router.get("/:id/events/:eventId/check-in-code", getCheckInCode);
 router.put("/:id/events/:eventId/attendance-settings", setAttendanceSettings);
 router
