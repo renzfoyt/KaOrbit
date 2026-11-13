@@ -40,6 +40,14 @@ const {
   listAttendees,
   upcomingEvents,
 } = require("../controllers/eventController");
+const {
+  getCheckInCode,
+  checkIn,
+  setAttendanceSettings,
+  listAttendance,
+  manualCheckIn,
+  removeAttendance,
+} = require("../controllers/attendanceController");
 const { protect } = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -74,6 +82,7 @@ router
   .delete(deleteAnnouncement);
 
 router.get("/events/upcoming", upcomingEvents);
+router.post("/events/check-in", checkIn);
 router.route("/:id/events").get(listEvents).post(createEvent);
 router
   .route("/:id/events/:eventId")
@@ -82,6 +91,13 @@ router
   .delete(deleteEvent);
 router.route("/:id/events/:eventId/rsvp").post(rsvp).delete(cancelRsvp);
 router.get("/:id/events/:eventId/attendees", listAttendees);
+router.get("/:id/events/:eventId/check-in-code", getCheckInCode);
+router.put("/:id/events/:eventId/attendance-settings", setAttendanceSettings);
+router
+  .route("/:id/events/:eventId/attendance")
+  .get(listAttendance)
+  .post(manualCheckIn);
+router.delete("/:id/events/:eventId/attendance/:userId", removeAttendance);
 router.patch("/:id/join-requests/:requestId/approve", approveRequest);
 router.patch("/:id/join-requests/:requestId/reject", rejectRequest);
 

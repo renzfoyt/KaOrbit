@@ -1,5 +1,11 @@
 const Event = require("../models/Event");
-const { validId, idOf, roleOf, loadApprovedOrg } = require("../utils/orgAccess");
+const Attendance = require("../models/Attendance");
+const {
+  validId,
+  idOf,
+  roleOf,
+  loadApprovedOrg,
+} = require("../utils/orgAccess");
 
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
 
@@ -106,16 +112,30 @@ exports.createEvent = async (req, res, next) => {
     if (!org) return;
 
     if (!isOfficerRole(roleOf(org, req.user._id))) {
-      return res
-        .status(403)
-        .json({ message: "Only officers of this organization can post events" });
+      return res.status(403).json({
+        message: "Only officers of this organization can post events",
+      });
     }
 
-    const { title, description, location, startsAt, endsAt, capacity, membersOnly } =
-      req.body;
+    const {
+      title,
+      description,
+      location,
+      startsAt,
+      endsAt,
+      capacity,
+      membersOnly,
+    } = req.body;
 
-    if (!title || !String(title).trim() || !location || !String(location).trim()) {
-      return res.status(400).json({ message: "Title and location are required" });
+    if (
+      !title ||
+      !String(title).trim() ||
+      !location ||
+      !String(location).trim()
+    ) {
+      return res
+        .status(400)
+        .json({ message: "Title and location are required" });
     }
 
     const start = parseDate(startsAt);
@@ -243,8 +263,15 @@ exports.updateEvent = async (req, res, next) => {
         .json({ message: "Past events can no longer be edited" });
     }
 
-    const { title, description, location, startsAt, endsAt, capacity, membersOnly } =
-      req.body;
+    const {
+      title,
+      description,
+      location,
+      startsAt,
+      endsAt,
+      capacity,
+      membersOnly,
+    } = req.body;
 
     if (title !== undefined) {
       if (!String(title).trim()) {
@@ -261,7 +288,8 @@ exports.updateEvent = async (req, res, next) => {
     if (description !== undefined) event.description = description;
 
     if (startsAt !== undefined || endsAt !== undefined) {
-      const start = startsAt !== undefined ? parseDate(startsAt) : event.startsAt;
+      const start =
+        startsAt !== undefined ? parseDate(startsAt) : event.startsAt;
       const end = endsAt !== undefined ? parseDate(endsAt) : event.endsAt;
       if (!start || !end) {
         return res.status(400).json({ message: "Invalid start or end time" });
@@ -325,6 +353,7 @@ exports.deleteEvent = async (req, res, next) => {
     const loaded = await loadModifiable(req, res);
     if (!loaded) return;
 
+    await Attendance.deleteMany({ event: loaded.event._id });
     await loaded.event.deleteOne();
     res.json({ message: "Event deleted" });
   } catch (err) {

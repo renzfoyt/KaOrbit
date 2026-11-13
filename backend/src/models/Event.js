@@ -29,6 +29,7 @@ const eventSchema = new mongoose.Schema(
     endsAt: { type: Date, required: true },
     capacity: { type: Number, min: 1, max: 1000, default: null }, // null = unlimited
     membersOnly: { type: Boolean, default: false },
+    allowWalkIns: { type: Boolean, default: false }, // check-in without an RSVP
     going: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
   },
   { timestamps: true },
