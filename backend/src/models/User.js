@@ -32,6 +32,7 @@ const userSchema = new mongoose.Schema(
     yearLevel: { type: Number, min: 1, max: 6 },
     interests: { type: [String], default: [] },
     bio: { type: String, maxlength: 280, default: "" },
+    passwordChangedAt: { type: Date }, // logins issued before this stop working
     role: {
       type: String,
       enum: ["student", "officer", "admin"],

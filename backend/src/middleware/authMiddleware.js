@@ -18,6 +18,16 @@ exports.protect = async (req, res, next) => {
       return res.status(401).json({ message: "User no longer exists" });
     }
 
+    // A password change logs out every older session
+    if (
+      user.passwordChangedAt &&
+      decoded.iat < Math.floor(user.passwordChangedAt.getTime() / 1000)
+    ) {
+      return res
+        .status(401)
+        .json({ message: "Password was changed, please log in again" });
+    }
+
     req.user = user;
     next();
   } catch (err) {
