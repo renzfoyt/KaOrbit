@@ -29,6 +29,17 @@ const {
   deleteAnnouncement,
   myFeed,
 } = require("../controllers/announcementController");
+const {
+  createEvent,
+  listEvents,
+  getEvent,
+  updateEvent,
+  deleteEvent,
+  rsvp,
+  cancelRsvp,
+  listAttendees,
+  upcomingEvents,
+} = require("../controllers/eventController");
 const { protect } = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -61,6 +72,16 @@ router
   .route("/:id/announcements/:announcementId")
   .put(updateAnnouncement)
   .delete(deleteAnnouncement);
+
+router.get("/events/upcoming", upcomingEvents);
+router.route("/:id/events").get(listEvents).post(createEvent);
+router
+  .route("/:id/events/:eventId")
+  .get(getEvent)
+  .put(updateEvent)
+  .delete(deleteEvent);
+router.route("/:id/events/:eventId/rsvp").post(rsvp).delete(cancelRsvp);
+router.get("/:id/events/:eventId/attendees", listAttendees);
 router.patch("/:id/join-requests/:requestId/approve", approveRequest);
 router.patch("/:id/join-requests/:requestId/reject", rejectRequest);
 
