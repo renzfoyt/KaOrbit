@@ -1,8 +1,8 @@
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
-// Blocks the request unless a valid login token is sent
-exports.protect = async (req, res, next) => {
+// Builds a login check. requireVerified: also block accounts whose email is unverified.
+const guard = (requireVerified) => async (req, res, next) => {
   try {
     const header = req.headers.authorization || "";
 
@@ -28,6 +28,13 @@ exports.protect = async (req, res, next) => {
         .json({ message: "Password was changed, please log in again" });
     }
 
+    if (requireVerified && !user.emailVerified) {
+      return res.status(403).json({
+        message: "Please verify your email to continue",
+        code: "EMAIL_NOT_VERIFIED",
+      });
+    }
+
     req.user = user;
     next();
   } catch (err) {
@@ -36,6 +43,12 @@ exports.protect = async (req, res, next) => {
       .json({ message: "Not authorized, token invalid or expired" });
   }
 };
+
+// Blocks the request unless a valid login token is sent and the email is verified
+exports.protect = guard(true);
+
+// Same, but lets unverified accounts through (only for /me, verify, and resend)
+exports.protectUnverified = guard(false);
 
 // Limits a route to certain roles, used after protect.
 // Example: authorize("officer", "admin")

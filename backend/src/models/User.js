@@ -1,6 +1,19 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 
+// A one-time email code (stored hashed, never the code itself)
+const codeSchema = new mongoose.Schema(
+  {
+    hash: String,
+    expiresAt: Date,
+    attempts: { type: Number, default: 0 },
+    lastSentAt: Date,
+    windowStart: Date,
+    sentCount: { type: Number, default: 0 },
+  },
+  { _id: false },
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -33,6 +46,10 @@ const userSchema = new mongoose.Schema(
     interests: { type: [String], default: [] },
     bio: { type: String, maxlength: 280, default: "" },
     passwordChangedAt: { type: Date }, // logins issued before this stop working
+    emailVerified: { type: Boolean, default: false },
+    emailVerifiedAt: { type: Date },
+    emailCode: { type: codeSchema, select: false }, // email verification code
+    resetCode: { type: codeSchema, select: false }, // password reset code
     role: {
       type: String,
       enum: ["student", "officer", "admin"],
