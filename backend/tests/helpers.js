@@ -13,6 +13,7 @@ const MembershipRequest = require("../src/models/MembershipRequest");
 const Announcement = require("../src/models/Announcement");
 const Event = require("../src/models/Event");
 const Attendance = require("../src/models/Attendance");
+const Notification = require("../src/models/Notification");
 const { currentVersion } = require("../src/utils/privacyNotice");
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
@@ -22,6 +23,8 @@ const PASSWORD = "Smoke12345";
 const SMOKE_EMAIL = /^smoke\./;
 // Test organizations are named "Smoke <something> <13-digit run id>"
 const STRAY_ORG = /^Smoke .* \d{13}$/;
+// Notification text that mentions a test organization or circle
+const STRAY_TEXT = /Smoke .* \d{13}/;
 
 let passed = 0;
 let failed = 0;
@@ -111,6 +114,9 @@ const cleanupSmoke = async () => {
     $or: [{ creator: { $in: ids } }, { name: STRAY_ORG }],
   }).select("_id");
   const orgIds = orgs.map((o) => o._id);
+  await Notification.deleteMany({
+    $or: [{ user: { $in: ids } }, { message: STRAY_TEXT }],
+  });
   if (!ids.length && !orgIds.length) return;
 
   await MembershipRequest.deleteMany({

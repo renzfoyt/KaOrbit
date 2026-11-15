@@ -5,6 +5,7 @@ const MembershipRequest = require("../models/MembershipRequest");
 const Announcement = require("../models/Announcement");
 const Event = require("../models/Event");
 const Attendance = require("../models/Attendance");
+const Notification = require("../models/Notification");
 const { roleOf, idOf } = require("../utils/orgAccess");
 const { currentVersion, noticeUrl } = require("../utils/privacyNotice");
 
@@ -234,6 +235,7 @@ exports.deleteMyAccount = async (req, res, next) => {
     await Event.updateMany({ going: uid }, { $pull: { going: uid } });
     await Attendance.deleteMany({ user: uid });
     await MembershipRequest.deleteMany({ user: uid });
+    await Notification.deleteMany({ user: uid });
 
     // Circles you own pass to the next member, or are deleted if you are alone
     let circlesDeleted = 0;
