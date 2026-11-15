@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Circle = require("../models/Circle");
+const { notifyAdmins } = require("../utils/notify");
 
 const validId = (id) => mongoose.isValidObjectId(id);
 const MAX_PENDING_PER_STUDENT = 2;
@@ -64,6 +65,12 @@ exports.createCircle = async (req, res, next) => {
       maxMembers,
       owner: req.user._id,
       members: [req.user._id],
+    });
+
+    await notifyAdmins({
+      type: "admin_review_needed",
+      message: `New circle waiting for review: "${circle.name}"`,
+      ref: { kind: "circle", id: circle._id },
     });
 
     res.status(201).json({
@@ -327,6 +334,14 @@ exports.updateCircle = async (req, res, next) => {
     }
 
     await circle.save();
+
+    if (wasRejected) {
+      await notifyAdmins({
+        type: "admin_review_needed",
+        message: `"${circle.name}" was edited and resubmitted for review`,
+        ref: { kind: "circle", id: circle._id },
+      });
+    }
 
     res.json({
       message: wasRejected

@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Organization = require("../models/Organization");
+const { notifyAdmins } = require("../utils/notify");
 
 const MAX_PENDING = 2;
 const validId = (id) => mongoose.isValidObjectId(id);
@@ -105,6 +106,12 @@ exports.createOrganization = async (req, res, next) => {
       description,
       category,
       creator: req.user._id,
+    });
+
+    await notifyAdmins({
+      type: "admin_review_needed",
+      message: `New organization waiting for review: "${org.name}"`,
+      ref: { kind: "organization", id: org._id, organization: org._id },
     });
 
     res.status(201).json({
@@ -262,7 +269,15 @@ exports.updateOrganization = async (req, res, next) => {
       org.reviewedAt = undefined;
     }
 
-    await org.save();
+       await org.save();
+
+    if (wasRejected) {
+      await notifyAdmins({
+        type: "admin_review_needed",
+        message: `"${org.name}" was edited and resubmitted for review`,
+        ref: { kind: "organization", id: org._id, organization: org._id },
+      });
+    }
 
     res.json({
       message: wasRejected

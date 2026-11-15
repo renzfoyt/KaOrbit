@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Organization = require("../models/Organization");
 const MembershipRequest = require("../models/MembershipRequest");
+const { notify, notifyOfficers } = require("../utils/notify");
 
 const MAX_PENDING_REQUESTS = 10;
 const STATUSES = ["pending", "approved", "rejected"];
@@ -60,7 +61,7 @@ const loadManagedOrg = async (req, res) => {
   }
 
   const org = await Organization.findById(req.params.id).select(
-    "status officers members",
+    "name status officers members",
   );
   if (!org || org.status !== "approved") {
     res.status(404).json({ message: "Organization not found" });
@@ -88,7 +89,7 @@ exports.requestToJoin = async (req, res, next) => {
     }
 
     const org = await Organization.findById(req.params.id).select(
-      "status members",
+      "name status members officers",
     );
     if (!org || org.status !== "approved") {
       return res.status(404).json({ message: "Organization not found" });
@@ -122,6 +123,16 @@ exports.requestToJoin = async (req, res, next) => {
       user: req.user._id,
       message,
     });
+
+    await notifyOfficers(
+      org,
+      {
+        type: "join_request_received",
+        message: `${req.user.name} asked to join ${org.name}`,
+        ref: { kind: "join_request", id: request._id, organization: org._id },
+      },
+      req.user._id,
+    );
 
     res.status(201).json({
       message: "Request sent. An officer will review it.",
@@ -260,6 +271,18 @@ const decide = (newStatus) => async (req, res, next) => {
         { $addToSet: { members: updated.user._id } },
       );
     }
+
+    await notify(updated.user && updated.user._id, {
+      type:
+        newStatus === "approved"
+          ? "join_request_approved"
+          : "join_request_declined",
+      message:
+        newStatus === "approved"
+          ? `You were accepted into ${org.name}. Welcome!`
+          : `Your request to join ${org.name} was declined${reason ? `: ${reason}` : ""}.`,
+      ref: { kind: "organization", id: org._id, organization: org._id },
+    });
 
     res.json({
       message:

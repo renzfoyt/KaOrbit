@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Organization = require("../models/Organization");
 const Circle = require("../models/Circle");
+const { notify } = require("../utils/notify");
 
 const validId = (id) => mongoose.isValidObjectId(id);
 const STATUSES = ["pending", "approved", "rejected"];
@@ -113,6 +114,12 @@ exports.approveOrganization = async (req, res, next) => {
       });
     }
 
+    await notify(updated.creator && updated.creator._id, {
+      type: "organization_approved",
+      message: `Your organization "${updated.name}" was approved. You are now its president.`,
+      ref: { kind: "organization", id: updated._id, organization: updated._id },
+    });
+
     res.json({
       message: "Organization approved. The creator is now its president.",
       organization: formatForAdmin(updated),
@@ -158,6 +165,12 @@ exports.rejectOrganization = async (req, res, next) => {
         message: "This organization was just reviewed by someone else",
       });
     }
+
+    await notify(updated.creator && updated.creator._id, {
+      type: "organization_rejected",
+      message: `Your organization "${updated.name}" was not approved: ${reason}. You can edit and resubmit it.`,
+      ref: { kind: "organization", id: updated._id, organization: updated._id },
+    });
 
     res.json({
       message: "Organization rejected. The creator can edit and resubmit it.",
@@ -275,6 +288,12 @@ exports.approveCircle = async (req, res, next) => {
         .json({ message: "This circle was just reviewed by someone else" });
     }
 
+    await notify(updated.owner && updated.owner._id, {
+      type: "circle_approved",
+      message: `Your circle "${updated.name}" was approved and is now visible on Discover.`,
+      ref: { kind: "circle", id: updated._id },
+    });
+
     res.json({
       message: "Circle approved. It is now visible on Discover.",
       circle: formatCircleForAdmin(updated),
@@ -320,6 +339,12 @@ exports.rejectCircle = async (req, res, next) => {
         .status(409)
         .json({ message: "This circle was just reviewed by someone else" });
     }
+
+    await notify(updated.owner && updated.owner._id, {
+      type: "circle_rejected",
+      message: `Your circle "${updated.name}" was not approved: ${reason}. You can edit and resubmit it.`,
+      ref: { kind: "circle", id: updated._id },
+    });
 
     res.json({
       message: "Circle rejected. The owner can edit and resubmit it.",
