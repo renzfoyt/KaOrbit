@@ -14,6 +14,7 @@ const Announcement = require("../src/models/Announcement");
 const Event = require("../src/models/Event");
 const Attendance = require("../src/models/Attendance");
 const Notification = require("../src/models/Notification");
+const AuditLog = require("../src/models/AuditLog");
 const { currentVersion } = require("../src/utils/privacyNotice");
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
@@ -116,6 +117,11 @@ const cleanupSmoke = async () => {
   const orgIds = orgs.map((o) => o._id);
   await Notification.deleteMany({
     $or: [{ user: { $in: ids } }, { message: STRAY_TEXT }],
+  });
+  // Entries by test accounts, plus anything logged since this run started
+  // (a deleted test account leaves entries whose actor no longer exists)
+  await AuditLog.deleteMany({
+    $or: [{ actor: { $in: ids } }, { createdAt: { $gte: new Date(RUN) } }],
   });
   if (!ids.length && !orgIds.length) return;
 

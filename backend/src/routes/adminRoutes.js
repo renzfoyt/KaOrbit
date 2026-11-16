@@ -8,6 +8,7 @@ const {
   rejectCircle,
 } = require("../controllers/adminController");
 const { adminOverview } = require("../controllers/reportController");
+const { listAuditLog } = require("../controllers/auditController");
 const { protect, authorize } = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -23,5 +24,6 @@ router.patch("/circles/:id/approve", approveCircle);
 router.patch("/circles/:id/reject", rejectCircle);
 
 router.get("/reports/overview", adminOverview);
+router.get("/audit-log", listAuditLog);
 
 module.exports = router;
