@@ -6,6 +6,7 @@ const {
   roleOf,
   loadApprovedOrg,
 } = require("../utils/orgAccess");
+const { notifyMembers } = require("../utils/notify");
 
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
 
@@ -184,6 +185,17 @@ exports.createEvent = async (req, res, next) => {
       capacity: cap.value,
       membersOnly: membersOnly === true,
     });
+
+    // Everyone in the organization except the officer who posted it
+    await notifyMembers(
+      org,
+      {
+        type: "event_posted",
+        message: `New event in ${org.name}: ${event.title}`,
+        ref: { kind: "event", id: event._id, organization: org._id },
+      },
+      req.user._id,
+    );
 
     res.status(201).json({
       message: "Event created",

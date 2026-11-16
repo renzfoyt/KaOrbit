@@ -6,6 +6,7 @@ const {
   roleOf,
   loadApprovedOrg,
 } = require("../utils/orgAccess");
+const { notifyMembers } = require("../utils/notify");
 
 const MAX_PINNED = 3;
 
@@ -77,6 +78,21 @@ exports.createAnnouncement = async (req, res, next) => {
       body,
       pinned: pinned === true,
     });
+
+    // Everyone in the organization except the person who posted it
+    await notifyMembers(
+      org,
+      {
+        type: "announcement_posted",
+        message: `New announcement in ${org.name}: ${announcement.title}`,
+        ref: {
+          kind: "announcement",
+          id: announcement._id,
+          organization: org._id,
+        },
+      },
+      req.user._id,
+    );
 
     res.status(201).json({
       message: "Announcement posted",

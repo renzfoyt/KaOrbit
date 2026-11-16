@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Organization = require("../models/Organization");
 const User = require("../models/User");
+const { notify } = require("../utils/notify");
 
 const validId = (id) => mongoose.isValidObjectId(id);
 const idOf = (v) => String(v && v._id ? v._id : v);
@@ -37,6 +38,12 @@ const removeFromOrg = (orgId, userId) =>
     { _id: orgId },
     { $pull: { members: userId, officers: { user: userId } } },
   );
+
+const orgRef = (org) => ({
+  kind: "organization",
+  id: org._id,
+  organization: org._id,
+});
 
 // GET /api/organizations/:id/members?page=1&limit=50  (members and admins only)
 exports.listMembers = async (req, res, next) => {
@@ -151,6 +158,13 @@ exports.removeMember = async (req, res, next) => {
     }
 
     await removeFromOrg(org._id, targetId);
+
+    await notify(targetId, {
+      type: "removed_from_organization",
+      message: `You were removed from ${org.name}.`,
+      ref: orgRef(org),
+    });
+
     res.json({ message: "Member removed" });
   } catch (err) {
     next(err);
@@ -213,6 +227,14 @@ exports.setOfficer = async (req, res, next) => {
     }
     await org.save();
 
+    await notify(targetId, {
+      type: "officer_role_changed",
+      message: existing
+        ? `Your title in ${org.name} was changed to ${title}.`
+        : `You were made ${title} of ${org.name}.`,
+      ref: orgRef(org),
+    });
+
     res.json({
       message: existing ? "Title updated" : "Officer added",
       officer: { id: targetId, title },
@@ -251,6 +273,13 @@ exports.removeOfficer = async (req, res, next) => {
       { _id: org._id },
       { $pull: { officers: { user: targetId } } },
     );
+
+    await notify(targetId, {
+      type: "officer_role_changed",
+      message: `Your officer role in ${org.name} was removed. You remain a member.`,
+      ref: orgRef(org),
+    });
+
     res.json({ message: "Officer role removed. They remain a member." });
   } catch (err) {
     next(err);
@@ -298,6 +327,12 @@ exports.transferPresidency = async (req, res, next) => {
       org.officers.push({ user: targetId, title: "President" });
     }
     await org.save();
+
+    await notify(targetId, {
+      type: "presidency_transferred",
+      message: `You are now the president of ${org.name}.`,
+      ref: orgRef(org),
+    });
 
     res.json({
       message: "Presidency transferred. You are now an officer.",
